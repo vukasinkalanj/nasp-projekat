@@ -3,6 +3,7 @@ package blockmanager
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 )
 
@@ -77,4 +78,74 @@ func (bm *BlockManager) ReadBlock(path string, blockIndex int64) ([]byte, error)
 
 	bm.cache.put(key, block)
 	return block, nil
+}
+
+// readBlockOrEmpty čita blok, ali ako fajl ili taj blok još ne postoje na
+// disku, vraća prazan (nulama popunjen) blok umesto greške.
+func (bm *BlockManager) readBlockOrEmpty(path string, blockIndex int64) ([]byte, error) {
+	block, err := bm.ReadBlock(path, blockIndex)
+	if err != nil {
+		if os.IsNotExist(err) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return make([]byte, bm.blockSize), nil
+		}
+		return nil, err
+	}
+	return block, nil
+}
+
+// WriteAt upisuje data počev od bajt-pozicije offset u fajlu path, bez
+// obzira na granice blokova — deli upis kroz onoliko blokova koliko treba.
+func (bm *BlockManager) WriteAt(path string, offset int64, data []byte) error {
+	remaining := data
+	pos := offset
+
+	for len(remaining) > 0 {
+		blockIndex := pos / int64(bm.blockSize)
+		offsetInBlock := pos % int64(bm.blockSize)
+
+		block, err := bm.readBlockOrEmpty(path, blockIndex)
+		if err != nil {
+			return err
+		}
+
+		n := copy(block[offsetInBlock:], remaining)
+
+		if err := bm.WriteBlock(path, blockIndex, block); err != nil {
+			return err
+		}
+
+		remaining = remaining[n:]
+		pos += int64(n)
+	}
+
+	return nil
+}
+
+// ReadAt čita length bajtova počev od bajt-pozicije offset u fajlu path,
+// bez obzira na granice blokova.
+func (bm *BlockManager) ReadAt(path string, offset int64, length int64) ([]byte, error) {
+	result := make([]byte, 0, length)
+	pos := offset
+
+	for int64(len(result)) < length {
+		blockIndex := pos / int64(bm.blockSize)
+		offsetInBlock := pos % int64(bm.blockSize)
+
+		block, err := bm.readBlockOrEmpty(path, blockIndex)
+		if err != nil {
+			return nil, err
+		}
+
+		available := int64(bm.blockSize) - offsetInBlock
+		needed := length - int64(len(result))
+		toCopy := available
+		if needed < toCopy {
+			toCopy = needed
+		}
+
+		result = append(result, block[offsetInBlock:offsetInBlock+toCopy]...)
+		pos += toCopy
+	}
+
+	return result, nil
 }
