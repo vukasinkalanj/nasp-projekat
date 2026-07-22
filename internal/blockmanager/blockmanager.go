@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 )
 
 // BlockManager čita i piše fiksne blokove podataka u fajlovima na disku,
@@ -31,6 +32,9 @@ func cacheKey(path string, blockIndex int64) string {
 func (bm *BlockManager) WriteBlock(path string, blockIndex int64, content []byte) error {
 	if len(content) > bm.blockSize {
 		return errors.New("sadržaj je veći od veličine bloka")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
 	}
 
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0644)

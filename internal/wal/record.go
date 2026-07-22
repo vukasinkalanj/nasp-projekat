@@ -100,3 +100,8 @@ func PeekSizes(header []byte) (keySize, valueSize uint64) {
 	valueSize = binary.BigEndian.Uint64(body[17:25])
 	return
 }
+
+// RecordHeaderSize je broj bajtova zaglavlja zapisa (CRC + Timestamp +
+// Tombstone + KeySize + ValueSize) — koliko treba pročitati pre nego što
+// znamo dužinu ključa i vrednosti.
+const RecordHeaderSize = recordHeaderSize

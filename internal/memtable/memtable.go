@@ -86,3 +86,20 @@ func (m *Memtable) IsFull() bool {
 		return false
 	}
 }
+
+// Entry je javna reprezentacija jednog zapisa, sa ključem uključenim
+// (za razliku od internog entry koji ključ čuva samo kao ključ mape).
+type Entry struct {
+	Key       []byte
+	Value     []byte
+	Tombstone bool
+}
+
+// Entries vraća sve zapise iz Memtable-a, bez određenog redosleda.
+func (m *Memtable) Entries() []Entry {
+	result := make([]Entry, 0, len(m.data))
+	for k, e := range m.data {
+		result = append(result, Entry{Key: []byte(k), Value: e.value, Tombstone: e.tombstone})
+	}
+	return result
+}
