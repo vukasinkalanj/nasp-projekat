@@ -33,6 +33,7 @@ func (bm *BlockManager) WriteBlock(path string, blockIndex int64, content []byte
 	if len(content) > bm.blockSize {
 		return errors.New("sadržaj je veći od veličine bloka")
 	}
+
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
@@ -152,4 +153,18 @@ func (bm *BlockManager) ReadAt(path string, offset int64, length int64) ([]byte,
 	}
 
 	return result, nil
+}
+
+// FileSize vraća veličinu fajla u bajtovima, ili 0 ako fajl ne postoji.
+// Ide preko os.Stat (samo metapodaci, ne sadržaj fajla) — čitanje/pisanje
+// sadržaja i dalje isključivo ide preko WriteBlock/ReadBlock iznad.
+func (bm *BlockManager) FileSize(path string) (int64, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	return info.Size(), nil
 }

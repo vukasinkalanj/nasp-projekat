@@ -4,60 +4,59 @@ import (
 	"fmt"
 
 	"github.com/vukasinkalanj/nasp-projekat/internal/blockmanager"
+	"github.com/vukasinkalanj/nasp-projekat/internal/engine"
 	"github.com/vukasinkalanj/nasp-projekat/internal/memtable"
-	"github.com/vukasinkalanj/nasp-projekat/internal/sstable"
-	"github.com/vukasinkalanj/nasp-projekat/internal/wal"
 )
 
 func main() {
 	bm := blockmanager.New(4096, 100)
 
-	mt := memtable.New(memtable.LimitByCount, 100)
-	mt.Put([]byte("pear"), []byte("voce"))
-	mt.Put([]byte("apple"), []byte("jabuka"))
-	mt.Put([]byte("cherry"), []byte("tresnja"))
-	mt.Delete([]byte("banana"))
-
-	path := "data/sstable/data.db"
-	offsets, err := sstable.WriteData(bm, path, mt)
+	// Namerno mali limit (2) da forsiramo vise flush-eva tokom testa.
+	eng, err := engine.Open("data/wal", "data/sstable", bm, 1000, memtable.LimitByCount, 2)
 	if err != nil {
-		fmt.Println("Greška pri pisanju:", err)
+		fmt.Println("Greška pri otvaranju:", err)
 		return
 	}
 
-	fmt.Println("Zapisano po abecednom redosledu:")
-	for _, ko := range offsets {
-		fmt.Printf("  %s (offset %d)\n", ko.Key, ko.Offset)
+	must := func(err error) {
+		if err != nil {
+			panic(err)
+		}
 	}
 
-	fmt.Println("\nČitanje nazad (isti obrazac kao kod WAL-a):")
-	var pos int64 = 0
-	for range offsets {
-		header, err := bm.ReadAt(path, pos, wal.RecordHeaderSize)
-		if err != nil {
-			fmt.Println("Greška pri čitanju:", err)
-			return
-		}
-		keySize, valueSize := wal.PeekSizes(header)
-		totalSize := wal.RecordHeaderSize + int(keySize) + int(valueSize)
+	must(eng.Put([]byte("a"), []byte("1")))
+	must(eng.Put([]byte("b"), []byte("2"))) // memtable pun -> flush u sstable_0
+	must(eng.Put([]byte("c"), []byte("3")))
+	must(eng.Put([]byte("b"), []byte("2-izmenjeno"))) // memtable pun -> flush u sstable_1
+	must(eng.Delete([]byte("a")))                     // "a" je bio u sstable_0, brisanje ide u novi memtable
 
-		full, err := bm.ReadAt(path, pos, int64(totalSize))
+	show := func(eng *engine.Engine, key string) {
+		value, tombstone, found, err := eng.Get([]byte(key))
 		if err != nil {
-			fmt.Println("Greška pri čitanju:", err)
-			return
-		}
-
-		record, size, err := wal.Decode(full)
-		if err != nil {
-			fmt.Println("Greška pri dekodiranju:", err)
-			return
-		}
-
-		if record.Tombstone {
-			fmt.Printf("  DELETE %s\n", record.Key)
+			fmt.Printf("  %s: greška: %v\n", key, err)
+		} else if !found {
+			fmt.Printf("  %s: nije pronađen\n", key)
+		} else if tombstone {
+			fmt.Printf("  %s: obrisan\n", key)
 		} else {
-			fmt.Printf("  PUT %s = %s\n", record.Key, record.Value)
+			fmt.Printf("  %s: %s\n", key, value)
 		}
-		pos += int64(size)
 	}
+
+	fmt.Println("Pre 'restarta':")
+	show(eng, "a")
+	show(eng, "b")
+	show(eng, "c")
+
+	// Simuliramo restart programa: nov Engine nad istim direktorijumima.
+	eng2, err := engine.Open("data/wal", "data/sstable", bm, 1000, memtable.LimitByCount, 2)
+	if err != nil {
+		fmt.Println("Greška pri ponovnom otvaranju:", err)
+		return
+	}
+
+	fmt.Println("\nPosle 'restarta' (nov Engine, isti fajlovi na disku):")
+	show(eng2, "a")
+	show(eng2, "b")
+	show(eng2, "c")
 }
