@@ -1,0 +1,7 @@
+{
+  "block_size": 4096,
+  "block_cache_capacity": 100,
+  "wal_max_records_per_segment": 1000,
+  "memtable_limit_type": "count",
+  "memtable_limit": 2
+}
